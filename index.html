@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Canvas 拖动不规则多边形</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      background: #1a1a2e;
+    }
+    canvas {
+      background: #16213e;
+      border-radius: 8px;
+      cursor: default;
+    }
+    .hint {
+      color: #94a3b8;
+      margin-top: 14px;
+      font-size: 14px;
+      max-width: 620px;
+      text-align: center;
+      line-height: 1.5;
+      padding: 0 16px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" width="600" height="400"></canvas>
+  <p class="hint">命中测试：射线法（从该点向右作水平射线，与边相交次数为奇数则在多边形内）。拖曳时按指针位移平移整个多边形。</p>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
