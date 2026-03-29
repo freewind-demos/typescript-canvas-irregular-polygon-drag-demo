@@ -36,7 +36,7 @@
 </head>
 <body>
   <canvas id="canvas" width="600" height="400"></canvas>
-  <p class="hint">命中测试：射线法（从该点向右作水平射线，与边相交次数为奇数则在多边形内）。拖曳时按指针位移平移整个多边形。</p>
+  <p class="hint">外轮廓为 L+Z 式折线，带矩形洞；绘制时只把<strong>重心在外轮廓内</strong>的洞环画进路径，避免「外岛」实心。命中与绘制使用同一套洞环。拖曳时平移外轮廓与全部洞数据。</p>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

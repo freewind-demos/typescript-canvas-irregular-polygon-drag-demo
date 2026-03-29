@@ -4,8 +4,14 @@ interface Point {
 }
 
 interface IrregularPolygon {
-  /** 顶点按顺序连接成封闭多边形（逆时针或顺时针均可，但需为简单多边形、不自交） */
-  vertices: Point[];
+  /** 外边界：简单闭合多边形 */
+  outer: Point[];
+  /**
+   * 洞：每个洞为简单闭合多边形，须完全落在外轮廓「填充区域」内部，洞与洞不相交。
+   * 若洞的环整体落在外轮廓之外，Canvas evenodd 会把它画成单独一块实心（像外岛的错觉）。
+   * 命中：在外轮廓内且不在任一洞内（对轮廓与各洞分别做射线法）。
+   */
+  holes: Point[][];
   color: string;
 }
 
@@ -26,19 +32,37 @@ const ch = canvasEl.height;
 const cx = cw / 2;
 const cy = ch / 2;
 
-/** 相对画布中心的不规则多边形（凸凹均可，边不相交） */
-const initialOffsets: Point[] = [
-  { x: 0, y: -78 },
-  { x: 62, y: -28 },
-  { x: 52, y: 48 },
-  { x: -12, y: 82 },
-  { x: -68, y: 42 },
-  { x: -58, y: -22 },
-  { x: -22, y: -58 },
+/**
+ * 相对画布中心的简单多边形：含 L 形内凹、类 Z 的台阶与多处 reflex 顶点，用于压测射线法与拖曳。
+ * （正交折线闭合，边不相交）
+ */
+const outerOffsets: Point[] = [
+  { x: -90, y: -80 },
+  { x: 30, y: -80 },
+  { x: 30, y: -30 },
+  { x: 60, y: -30 },
+  { x: 60, y: 0 },
+  { x: 90, y: 0 },
+  { x: 90, y: 80 },
+  { x: -10, y: 80 },
+  { x: -10, y: 30 },
+  { x: -90, y: 30 },
+];
+
+/**
+ * 底部实心臂内的唯一矩形洞（相对中心）。
+ * 须满足 x > -10：外轮廓在 y∈(30,80) 时左缘为 x=-10，其左侧不在多边形内，洞若放在左侧会被画成「外岛」。
+ */
+const holeOffsets: Point[] = [
+  { x: 4, y: 44 },
+  { x: 72, y: 44 },
+  { x: 72, y: 72 },
+  { x: 4, y: 72 },
 ];
 
 const polygon: IrregularPolygon = {
-  vertices: initialOffsets.map((o) => ({ x: cx + o.x, y: cy + o.y })),
+  outer: outerOffsets.map((o) => ({ x: cx + o.x, y: cy + o.y })),
+  holes: [holeOffsets.map((o) => ({ x: cx + o.x, y: cy + o.y }))],
   color: '#e94560',
 };
 
@@ -75,24 +99,77 @@ function pointInPolygon(p: Point, vertices: Point[]): boolean {
   return inside;
 }
 
+/** 洞环重心（用于判断整环是否在外轮廓内） */
+function ringCentroid(vertices: Point[]): Point {
+  let sx = 0;
+  let sy = 0;
+  for (const v of vertices) {
+    sx += v.x;
+    sy += v.y;
+  }
+  const n = vertices.length;
+  return { x: sx / n, y: sy / n };
+}
+
+/**
+ * 只保留「洞环重心在外轮廓内」的洞，用于绘制与命中。
+ * 若某洞环整体落在外轮廓外，evenodd 会多画一块独立实心（外岛）；不加入复合路径即可不画出来。
+ */
+function holesContainedInOuter(poly: IrregularPolygon): Point[][] {
+  return poly.holes.filter((hole) => {
+    if (hole.length < 3) {
+      return false;
+    }
+    return pointInPolygon(ringCentroid(hole), poly.outer);
+  });
+}
+
+/** 带洞区域：在外轮廓内且不在任一洞内（各环均为简单多边形时成立） */
+function pointInPolygonWithHoles(p: Point, poly: IrregularPolygon): boolean {
+  if (!pointInPolygon(p, poly.outer)) {
+    return false;
+  }
+  for (const hole of holesContainedInOuter(poly)) {
+    if (pointInPolygon(p, hole)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function translatePolygon(poly: IrregularPolygon, dx: number, dy: number): void {
-  for (const v of poly.vertices) {
+  for (const v of poly.outer) {
     v.x += dx;
     v.y += dy;
   }
+  for (const hole of poly.holes) {
+    for (const v of hole) {
+      v.x += dx;
+      v.y += dy;
+    }
+  }
+}
+
+function appendClosedRing(context: CanvasRenderingContext2D, vertices: Point[]): void {
+  if (vertices.length < 3) {
+    return;
+  }
+  context.moveTo(vertices[0].x, vertices[0].y);
+  for (let i = 1; i < vertices.length; i++) {
+    context.lineTo(vertices[i].x, vertices[i].y);
+  }
+  context.closePath();
 }
 
 function drawPolygonPath(context: CanvasRenderingContext2D, poly: IrregularPolygon): void {
-  const vs = poly.vertices;
-  if (vs.length === 0) {
+  if (poly.outer.length < 3) {
     return;
   }
   context.beginPath();
-  context.moveTo(vs[0].x, vs[0].y);
-  for (let i = 1; i < vs.length; i++) {
-    context.lineTo(vs[i].x, vs[i].y);
+  appendClosedRing(context, poly.outer);
+  for (const hole of holesContainedInOuter(poly)) {
+    appendClosedRing(context, hole);
   }
-  context.closePath();
 }
 
 /** 静止时：带光晕 */
@@ -105,12 +182,12 @@ function drawIdle(
 
   drawPolygonPath(context, poly);
   context.fillStyle = poly.color;
-  context.fill();
+  context.fill('evenodd');
 
   context.shadowColor = poly.color;
   context.shadowBlur = 20;
   drawPolygonPath(context, poly);
-  context.fill();
+  context.fill('evenodd');
   context.shadowBlur = 0;
 }
 
@@ -124,7 +201,7 @@ function drawDragging(
   context.shadowBlur = 0;
   drawPolygonPath(context, poly);
   context.fillStyle = poly.color;
-  context.fill();
+  context.fill('evenodd');
 }
 
 /**
@@ -148,12 +225,12 @@ function setCanvasCursor(e: MouseEvent): void {
     return;
   }
   const pos = getCanvasPos(e, canvasEl);
-  canvasEl.style.cursor = pointInPolygon(pos, polygon.vertices) ? 'grab' : 'default';
+  canvasEl.style.cursor = pointInPolygonWithHoles(pos, polygon) ? 'grab' : 'default';
 }
 
 canvasEl.addEventListener('mousedown', (e: MouseEvent) => {
   const pos = getCanvasPos(e, canvasEl);
-  if (pointInPolygon(pos, polygon.vertices)) {
+  if (pointInPolygonWithHoles(pos, polygon)) {
     isDragging = true;
     lastDragCanvasPos = pos;
   }
